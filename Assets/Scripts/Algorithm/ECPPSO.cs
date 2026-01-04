@@ -63,42 +63,29 @@ public class ECPPSO : IOptimizer
 
             // Gán vị trí ban đầu
             if (Controller.Instance.testType == Controller.TestType.LoadInit)
+            {
                 p.pos = initialPositions[i];
+            }
             else
             {
-                for (int j = 0; j < stationNum; j++)
+                // Khởi tạo dựa trên initMode
+                switch (Controller.Instance.initMode)
                 {
-                    // random vị trí trong vùng
-                    Vector2 pos = new Vector2(Random.Range(-areaL / 2f, areaL / 2f), Random.Range(-areaW / 2f, areaW / 2f));
-
-                    if( Controller.Instance.Obstacles.Count == 0)
-                    {
-                        p.pos.Add(pos);
-                        continue;
-                    }
-
-                    bool insideObstacle;
-                    do
-                    {
-                        insideObstacle = false;
-                        pos = new Vector2(Random.Range(-areaL / 2f, areaL / 2f),
-                                        Random.Range(-areaW / 2f, areaW / 2f));
-
-                        foreach (var ob in Controller.Instance.Obstacles)
-                        {
-                            if (ob.Contains(pos))
-                            {
-                                insideObstacle = true;
-                                break;
-                            }
-                        }
-                    } while (insideObstacle);
-
-                    p.pos.Add(pos);
+                    case Controller.InitMode.Uniform:
+                        InitializationStrategy.InitializeUniform(p, stationNum, areaL, areaW);
+                        break;
+                    case Controller.InitMode.Clustered:
+                        InitializationStrategy.InitializeClustered(p, stationNum, areaL, areaW, radius);
+                        break;
+                    case Controller.InitMode.Gaussian:
+                        InitializationStrategy.InitializeGaussian(p, stationNum, areaL, areaW);
+                        break;
+                    case Controller.InitMode.Grid:
+                        InitializationStrategy.InitializeGrid(p, stationNum, areaL, areaW);
+                        break;
                 }
-                    
-
-                initialPositions.Add(p.pos);
+                
+                initialPositions.Add(new List<Vector2>(p.pos));
             }
 
             // Đánh giá fitness ban đầu
@@ -144,10 +131,12 @@ public class ECPPSO : IOptimizer
 
         for (int i = 0; i < stationNum; i++)
         {
-            Vector2 avoidance = Vector2.zero;
+            uri[i] /= (neighbors.Count() + 1f);
+
+            // Cải tiến NEP: Chiếu vector NEP lên không gian khả thi
+            // Loại bỏ thành phần xuyên vật cản
             if (Controller.Instance.useObstacles)
             {
-                // Find nearest obstacle edge and get avoidance direction
                 float minDist = float.MaxValue;
                 Vector2 bestNormal = Vector2.zero;
                 
@@ -155,21 +144,24 @@ public class ECPPSO : IOptimizer
                 {
                     float dist;
                     Vector2 normal = obs.GetClosestEdgeNormal(p.pos[i], out dist);
-                    if (dist < minDist)
+                    if (dist < Controller.Instance.avoidanceRange * radius && dist < minDist)
                     {
                         minDist = dist;
                         bestNormal = normal;
                     }
                 }
                 
-                
-                avoidance = Controller.Instance.delta * bestNormal;
-                
+                // Nếu gần vật cản, chiếu uri lên không gian khả thi
+                if (bestNormal.sqrMagnitude > 1e-6f)
+                {
+                    // u_NEP^new = u_NEP - (u_NEP · n̂)n̂
+                    float dotProduct = Vector2.Dot(uri[i], bestNormal);
+                    if (dotProduct < 0) // Chỉ loại bỏ nếu hướng về vật cản
+                    {
+                        uri[i] = uri[i] - dotProduct * bestNormal;
+                    }
+                }
             }
-
-            uri[i] /= (neighbors.Count() + 1f);
-
-            uri[i] = uri[i] + avoidance;
 
             float r1 = Random.value, r2r = Random.value;
             Vector2 inertia = w * p.vel[i];
@@ -277,28 +269,45 @@ public class ECPPSO : IOptimizer
                     newPos.y = Mathf.Clamp(newPos.y, -areaW / 2f, areaW / 2f);
                 }
 
-                p.vel[i] = v;
-                p.pos[i] = newPos;
-
-                // Check if position is inside obstacle and push out
-                if (Controller.Instance.useObstacles)
+               
+                if (Controller.Instance.useObstacles && Controller.Instance.Obstacles != null)
                 {
                     foreach (var obs in Controller.Instance.Obstacles)
                     {
-                        if (obs.Contains(p.pos[i]))
+                        if (obs == null) continue;
+                       
+                        if (obs.Contains(newPos))
                         {
                             float dist;
-                            Vector2 normal = obs.GetClosestEdgeNormal(p.pos[i], out dist);
-                            if (normal.sqrMagnitude < 1e-6f)
-                                normal = UnityEngine.Random.insideUnitCircle.normalized;
+                            Vector2 normal = obs.GetClosestEdgeNormal(newPos, out dist);
                             
-                            // Push out along normal
-                            p.pos[i] += normal * (Controller.Instance.stationRadius + 0.2f);
-                            p.vel[i] *= -0.3f; // Bounce back with damping
-                            break;
+                            if (normal.sqrMagnitude < 1e-6f)
+                            {
+                                // Đẩy ra từ tâm vật cản
+                                normal = (newPos - obs.Center).normalized;
+                            }
+                            
+                            // Đẩy ra ngoài với khoảng cách nhỏ (chỉ đủ thoát khỏi vật cản)
+                            float penetrationDepth = Mathf.Abs(dist);
+                            float minClearance = 0.1f; // buffer nhỏ để không dính viền
+                            newPos = newPos + normal * (penetrationDepth + minClearance);
+                            
+                            // Trượt dọc theo viền: loại bỏ thành phần velocity vuông góc với viền
+                            float normalVel = Vector2.Dot(v, normal);
+                            if (normalVel < 0) // velocity đang hướng vào vật cản
+                            {
+                                // Chỉ giữ lại thành phần song song với viền (tangent)
+                                v = v - normalVel * normal;
+                                v *= 0.8f; // giảm tốc nhẹ khi va chạm
+                            }
                         }
                     }
+
                 }
+
+                p.vel[i] = v;
+                p.pos[i] = newPos;
+
             }
 
             Controller.Instance.Evaluate(p);

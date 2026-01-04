@@ -10,12 +10,20 @@ public class Controller : MonoBehaviour
 {
     public enum OptimizerType { PSO, ECPPSO, GA}
     public enum TestType { RandomInit, LoadInit }
+    public enum InitMode { Uniform, Clustered, Gaussian, Grid }
 
     [Header("General Settings")]
     public bool useObstacles = false;
 
     public OptimizerType optimizerType;
     public TestType testType;
+    public InitMode initMode = InitMode.Clustered;
+    
+    [Header("Initialization Settings")]
+    public int clusterCount = 5; // Số cụm cho Clustered mode
+    [Range(0.1f, 1.0f)] public float gaussianSpread = 0.3f; // Độ phân tán cho Gaussian (0.1=tập trung, 1.0=rải rộng)
+    [Range(0f, 0.5f)] public float gridNoise = 0.2f; // Độ nhiễu cho Grid mode (0=lưới hoàn hảo, 0.5=nhiễu mạnh)
+    
     public bool useGA = true;
     public bool useSE = true;
     public bool useNEP = true;
@@ -81,35 +89,27 @@ public class Controller : MonoBehaviour
 
 
     //List
-    private List<float> GA_FitnessValues = new List<float>();
     private List<float> PSO_FitnessValues = new List<float>();
     private List<float> ECPPSO_FitnessValues = new List<float>();
-    private List<float> PSO_GA_FitnessValues = new List<float>();
     private List<float> ECPPSO_GA_FitnessValues = new List<float>();
-    private List<float> ECPPSO_SE_GA_FitnessValues = new List<float>();
-    private List<float> ECPPSO_NEP_GA_FitnessValues = new List<float>();
+
 
     // Timing
-    private List<float> GA_RunTimes = new List<float>();
     private List<float> PSO_RunTimes = new List<float>();
     private List<float> ECPPSO_RunTimes = new List<float>();
-    private List<float> PSO_GA_RunTimes = new List<float>();
     private List<float> ECPPSO_GA_RunTimes = new List<float>();
-    private List<float> ECPPSO_SE_GA_RunTimes = new List<float>();
-    private List<float> ECPPSO_NEP_GA_RunTimes = new List<float>();
 
     // Total run time
-    private List<float> GA_TotalRunTime = new List<float>();
     private List<float> PSO_TotalRunTime = new List<float>();
     private List<float> ECPPSO_TotalRunTime = new List<float>();
-    private List<float> PSO_GA_TotalRunTime = new List<float>();
     private List<float> ECPPSO_GA_TotalRunTime = new List<float>();
-    private List<float> ECPPSO_SE_GA_TotalRunTime = new List<float>();
-    private List<float> ECPPSO_NEP_GA_TotalRunTime = new List<float>();
+
 
     private float timeOptimization = 0f;
     // runtime tracking
     private List<float> runTimes = new List<float>();
+
+    public DataStruc dataStruc = new DataStruc();
 
     // Singleton instance
     public static Controller Instance;
@@ -120,6 +120,9 @@ public class Controller : MonoBehaviour
             Instance = this;
         else
             Destroy(gameObject);
+
+        if (testType == TestType.LoadInit)
+            LoadInitial();
     }
 
     // Start is called before the first frame update
@@ -238,6 +241,21 @@ public class Controller : MonoBehaviour
         }
         Obstacles.Clear();
 
+        // Load obstacles từ dataStruc nếu testType là LoadInit
+        if (testType == TestType.LoadInit && dataStruc.obstacles != null && dataStruc.obstacles.Count > 0)
+        {
+            foreach (var obsData in dataStruc.obstacles)
+            {
+                GameObject obsObj = Instantiate(obstaclePolygonPrefab);
+                PolygonMesh polygonMesh = obsObj.GetComponent<PolygonMesh>();
+                polygonMesh.CreatePolygon(obsData.vertices);
+                Obstacles.Add(polygonMesh);
+            }
+            Debug.Log($"✅ Đã load {Obstacles.Count} obstacles từ file");
+            return;
+        }
+
+        // Generate random obstacles
         for (int i = 0; i < obstacleCount; i++)
         {
             float radius = UnityEngine.Random.Range(radiusRange.x, radiusRange.y);
@@ -320,13 +338,13 @@ public class Controller : MonoBehaviour
 
         foreach (var obs in Obstacles)
         {
-            float dist;
-            Vector2 edgeNormal = obs.GetClosestEdgeNormal(pos, out dist);
-            
-            
-            float strength = avoidanceStrength * (1 /(dist * dist + 0.0000001f)); // lực tỉ lệ nghịch với bình phương khoảng cách
-            force += edgeNormal * strength;
-            
+            float dist = Vector2.Distance(pos, obs.Center);
+            if (dist < avoidanceRange && dist > 0.01f)
+            {
+                Vector2 dir = (pos - obs.Center).normalized;
+                float strength = avoidanceStrength * (1f - dist / avoidanceRange);
+                force += dir * strength;
+            }
         }
 
         return force;
@@ -345,35 +363,6 @@ public class Controller : MonoBehaviour
         for (int i = 0; i < count; i++)
         {
             Vector2 target = list[i];
-
-            // If obstacles are enabled, push targets out of obstacles instead of placing inside
-            if (useObstacles && Obstacles != null)
-            {
-                foreach (var obs in Obstacles)
-                {
-                    if (obs == null) continue;
-                    if (obs.Contains(target))
-                    {
-                        // Use outward normal from closest edge to push target out
-                        float dist;
-                        Vector2 normal = obs.GetClosestEdgeNormal(target, out dist);
-                        
-                        if (normal.sqrMagnitude < 1e-6f)
-                        {
-                            normal = UnityEngine.Random.insideUnitCircle.normalized;
-                        }
-
-                        // Push target out along the normal direction
-                        float pushDistance = stationRadius + 0.1f;
-                        target += normal * pushDistance;
-                    }
-                }
-
-                // ensure within area bounds
-                target.x = Mathf.Clamp(target.x, -halfL + 0.01f, halfL - 0.01f);
-                target.y = Mathf.Clamp(target.y, -halfW + 0.01f, halfW - 0.01f);
-            }
-
             Stations_List[i].SetPosition(target);
         }
     }
@@ -386,21 +375,48 @@ public class Controller : MonoBehaviour
         if (File.Exists(filePath))
             File.Delete(filePath);
 
-        // Bọc dữ liệu
-        List<Vector2Group> groupList = new List<Vector2Group>();
+        // Tạo DataStruc và gán dữ liệu
+        DataStruc data = new DataStruc();
+        
+        // Chuyển đổi List<List<Vector2>> sang List<Vector2Group>
+        data.positionGroups = new List<DataStruc.Vector2Group>();
         foreach (var subList in list)
         {
-            groupList.Add(new Vector2Group { points = subList });
+            data.positionGroups.Add(new DataStruc.Vector2Group { points = subList });
+        }
+        
+        data.areaL = areaL;
+        data.areaW = areaW;
+        data.station_num = station_num;
+        data.stationRadius = stationRadius;
+        data.populationSize = populationSize;
+        data.maxIterations = maxIterations;
+        data.w = w;
+        data.c1 = c1;
+        data.c2 = c2;
+
+        // Lưu thông tin obstacles nếu có
+        if (useObstacles && Obstacles != null && Obstacles.Count > 0)
+        {
+            data.obstacles = new List<DataStruc.ObstacleData>();
+            foreach (var obs in Obstacles)
+            {
+                if (obs != null && obs.points != null)
+                {
+                    data.obstacles.Add(new DataStruc.ObstacleData
+                    {
+                        vertices = obs.points
+                    });
+                }
+            }
         }
 
-        Vector2GroupListWrapper wrapper = new Vector2GroupListWrapper { groups = groupList };
-
         // Chuyển sang JSON
-        string json = JsonUtility.ToJson(wrapper, true);
+        string json = JsonUtility.ToJson(data, true);
 
         // Ghi ra file
         File.WriteAllText(filePath, json);
-        Debug.Log("✅ Đã lưu vào: " + filePath);
+        Debug.Log($"✅ Đã lưu vào: {filePath} ({data.positionGroups.Count} groups, {data.obstacles?.Count ?? 0} obstacles)");
     }
 
     public List<List<Vector2>> LoadInitial()
@@ -412,23 +428,34 @@ public class Controller : MonoBehaviour
         }
 
         string json = File.ReadAllText(filePath);
-        Vector2GroupListWrapper wrapper = JsonUtility.FromJson<Vector2GroupListWrapper>(json);
+        dataStruc = JsonUtility.FromJson<DataStruc>(json);
 
         // Nếu đọc lỗi hoặc trống
-        if (wrapper == null || wrapper.groups == null)
+        if (dataStruc == null || dataStruc.positionGroups == null)
         {
             Debug.LogWarning("⚠️ File rỗng hoặc sai cấu trúc!");
             return new List<List<Vector2>>();
         }
 
-        // Chuyển ngược lại dạng List<List<Vector2>>
+        // Load các tham số từ file
+        areaL = dataStruc.areaL;
+        areaW = dataStruc.areaW;
+        station_num = dataStruc.station_num;
+        stationRadius = dataStruc.stationRadius;
+        populationSize = dataStruc.populationSize;
+        maxIterations = dataStruc.maxIterations;
+        w = dataStruc.w;
+        c1 = dataStruc.c1;
+        c2 = dataStruc.c2;
+
+        // Chuyển đổi positionGroups sang List<List<Vector2>>
         List<List<Vector2>> result = new List<List<Vector2>>();
-        foreach (var g in wrapper.groups)
+        foreach (var g in dataStruc.positionGroups)
         {
             result.Add(g.points);
         }
 
-        Debug.Log("✅ Đã load " + result.Count + " nhóm Vector2");
+        Debug.Log($"✅ Đã load {result.Count} nhóm Vector2 và {dataStruc.obstacles?.Count ?? 0} vật cản");
         return result;
     }
 
@@ -453,36 +480,9 @@ public class Controller : MonoBehaviour
 
     private IEnumerator SetUp()
     {
-        // // GA alone
-        // c1 = 0.7f;
-        // c2 = 0.7f;
-        // useGA = false;
-        // useSE = false;
-        // useNEP = false;
-        // optimizer = new GA_alone();
-        // optimizer.Initialize();
-
-        // isOptimizing = true;
-
-        // UI.Instance.GenNewLine("GA");
-
-        // StartCoroutine(RunOptimization());
-
-        // yield return new WaitUntil(() => isOptimizing == false);
-
-        // // record fitness values
-        // GA_FitnessValues = new List<float>(FitnessValuesList);
-        // // record runtime
-        // GA_RunTimes = new List<float>(runTimes);
-       
-        // FitnessValuesList.Clear();
-        // LineGraphPoints.Clear();
-        // SolutionsList.Clear();
-        // runTimes.Clear();
-
+        
         //PSO
-        c1 = 0.7f;
-        c2 = 0.7f;
+       
         useGA = false;
         optimizer = new PSO();
         optimizer.Initialize();
@@ -510,8 +510,7 @@ public class Controller : MonoBehaviour
 
 
         //ECPPSO
-        c1 = 2.0f;
-        c2 = 2.0f;
+       
         useGA = false;
         useSE = true;
         useNEP = true;
@@ -539,36 +538,7 @@ public class Controller : MonoBehaviour
         runTimes.Clear();
 
 
-        //PSO + GA
-        // c1 = 0.7f;
-        // c2 = 0.7f;
-        // useGA = true;
-        // optimizer = new PSO();
-        // optimizer.Initialize();
-
-        // isOptimizing = true;
-
-        // UI.Instance.GenNewLine("PSO + GA");
-
-        // StartCoroutine(RunOptimization());
-
-        // yield return new WaitUntil(() => isOptimizing == false);
-
-        // // record fitness values
-        // PSO_GA_FitnessValues = new List<float>(FitnessValuesList);
-
-        // // record runtime
-        // PSO_GA_RunTimes = new List<float>(runTimes);
-
-        // FitnessValuesList.Clear();
-        // LineGraphPoints.Clear();
-        // SolutionsList.Clear();
-        // runTimes.Clear();
-
-
         //ECPPSO + GA
-        c1 = 2.0f;
-        c2 = 2.0f;
         useGA = true;
         optimizer = new ECPPSO();
         optimizer.Initialize();
@@ -593,65 +563,16 @@ public class Controller : MonoBehaviour
         SolutionsList.Clear();
         runTimes.Clear();
 
-        // //ECPPSO + SE + GA
-        // useGA = true;
-        // useSE = true;
-        // useNEP = false;
-        // optimizer = new ECPPSO();
-        // optimizer.Initialize();
-
-        // isOptimizing = true;
-
-        // UI.Instance.GenNewLine("ECPPSO no NEP + GA");
-
-        // StartCoroutine(RunOptimization());
-
-        // yield return new WaitUntil(() => isOptimizing == false);
-
-        // // record fitness values
-        // ECPPSO_SE_GA_FitnessValues = new List<float>(FitnessValuesList);
-
-        // // record runtime
-        // ECPPSO_SE_GA_RunTimes = new List<float>(runTimes);
-
-        // FitnessValuesList.Clear();
-        // LineGraphPoints.Clear();
-        // SolutionsList.Clear();
-        // runTimes.Clear();
-
-
-        // //ECPPSO + NEP + GA
-        // useGA = true;
-        // useSE = false;
-        // useNEP = true;
-        // optimizer = new ECPPSO();
-        // optimizer.Initialize();
-
-        // isOptimizing = true;
-
-        // UI.Instance.GenNewLine("ECPPSO no SE + GA");
-
-        // StartCoroutine(RunOptimization());
-
-        // yield return new WaitUntil(() => isOptimizing == false);
-
-        // // record fitness values
-        // ECPPSO_NEP_GA_FitnessValues = new List<float>(FitnessValuesList);
-
-        // // record runtime
-        // ECPPSO_NEP_GA_RunTimes = new List<float>(runTimes);
-        
-        // isOptimizing = false;
 
         // Save all results
         //Save(fitnessFilePath,GA_FitnessValues,PSO_FitnessValues, ECPPSO_FitnessValues, PSO_GA_FitnessValues, ECPPSO_GA_FitnessValues, ECPPSO_SE_GA_FitnessValues, ECPPSO_NEP_GA_FitnessValues);
-        Save(RunTimeFilePath,GA_RunTimes,PSO_RunTimes, ECPPSO_RunTimes, PSO_GA_RunTimes, ECPPSO_GA_RunTimes, ECPPSO_SE_GA_RunTimes, ECPPSO_NEP_GA_RunTimes);
+        Save(RunTimeFilePath,PSO_RunTimes, ECPPSO_RunTimes, ECPPSO_GA_RunTimes);
 
         SaveWithObstacles(PSO_FitnessValues, ECPPSO_FitnessValues, ECPPSO_GA_FitnessValues);
     }
 
 
-    void Save(string filePath,List<float> GA, List<float> PSO, List<float> ECPPSO, List<float> PSO_GA, List<float> ECPPSO_GA, List<float> ECPPSO_SE_GA, List<float> ECPPSO_NEP_GA)
+    void Save(string filePath, List<float> PSO, List<float> ECPPSO, List<float> ECPPSO_GA)
     {
         // Xóa file cũ nếu tồn tại
         if (File.Exists(filePath))
@@ -659,19 +580,16 @@ public class Controller : MonoBehaviour
             File.Delete(filePath);
         }
 
-        string csvContent = "Iteration,GA,PSO,ECPPSO,PSO_GA,ECPPSO_GA,ECPPSO_SE_GA,ECPPSO_NEP_GA\n";
-        int maxCount = Math.Max(GA.Count, Math.Max(PSO.Count, Math.Max(ECPPSO.Count, Math.Max(PSO_GA.Count, Math.Max(ECPPSO_GA.Count, Math.Max(ECPPSO_SE_GA.Count, ECPPSO_NEP_GA.Count))))));
+        string csvContent = "Iteration,PSO,ECPPSO,ECPPSO_GA\n";
+        int maxCount = Math.Max(PSO.Count, Math.Max(ECPPSO.Count, ECPPSO_GA.Count));
         for (int i = 0; i < maxCount; i++)  
         {
-            string gaValue = i < GA.Count ? GA[i].ToString("F4") : "";
+          
             string psoValue = i < PSO.Count ? PSO[i].ToString("F4") : "";
             string ecppsoValue = i < ECPPSO.Count ? ECPPSO[i].ToString("F4") : "";
-            string psoGaValue = i < PSO_GA.Count ? PSO_GA[i].ToString("F4") : "";
             string ecppsoGaValue = i < ECPPSO_GA.Count ? ECPPSO_GA[i].ToString("F4") : "";
-            string ecppsoSeGaValue = i < ECPPSO_SE_GA.Count ? ECPPSO_SE_GA[i].ToString("F4") : "";
-            string ecppsoNepGaValue = i < ECPPSO_NEP_GA.Count ? ECPPSO_NEP_GA[i].ToString("F4") : "";
 
-            csvContent += $"{i + 1},{gaValue},{psoValue},{ecppsoValue},{psoGaValue},{ecppsoGaValue},{ecppsoSeGaValue},{ecppsoNepGaValue}\n";
+            csvContent += $"{i + 1},{psoValue},{ecppsoValue},{ecppsoGaValue}\n";
         }
         File.WriteAllText(filePath, csvContent);
     }

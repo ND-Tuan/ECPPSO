@@ -237,28 +237,32 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   useObstacles: 1
   optimizerType: 1
-  testType: 1
+  testType: 0
+  initMode: 1
+  clusterCount: 5
+  gaussianSpread: 0.3
+  gridNoise: 0.2
   useGA: 0
   useSE: 1
   useNEP: 1
-  AutoSaveInitial: 0
-  filePath: Assets/Data/S50/data1_S50.json
+  AutoSaveInitial: 1
+  filePath: Assets/Data/s200/data1_S200.json
   SaveResults: 0
-  fitnessFilePath: Assets/Data/S50/ResultData.csv
+  fitnessFilePath: Assets/Data/s200/ResultData.csv
   SaveRunTimes: 0
-  RunTimeFilePath: Assets/Data/S50/RunTime.csv
-  totalRunTimeFilePath: 
+  RunTimeFilePath: Assets/Data/s200/RunTime.csv
+  totalRunTimeFilePath: Assets/Data/s200/TotalRunTime.csv
   stationPrefab: {fileID: 5092163109252927539, guid: 5ccd067dcbd1cd04ea2b72c3550a006c, type: 3}
   bounceOffset: 1
-  areaL: 50
-  areaW: 50
-  station_num: 50
+  areaL: 100
+  areaW: 100
+  station_num: 200
   stationRadius: 5
   populationSize: 50
   maxIterations: 500
   w: 0.4
-  c1: 2
-  c2: 2
+  c1: 4
+  c2: 4
   G_percent: 15
   neighborCount: 3
   E_percent: 30
@@ -266,13 +270,25 @@ MonoBehaviour:
   mutationStep: 1
   obstaclePolygonPrefab: {fileID: 35357031730369191, guid: 83ec73b27aa329b4192e1bd6578337ad, type: 3}
   Obstacles: []
-  obstacleCount: 4
-  radiusRange: {x: 10, y: 15}
-  vertexCountRange: {x: 6, y: 8}
-  avoidanceStrength: 0.4
-  avoidanceRange: 2
+  obstacleCount: 8
+  radiusRange: {x: 12, y: 18}
+  vertexCountRange: {x: 4, y: 8}
+  avoidanceStrength: 0.2
+  avoidanceRange: 1
   delta: 0.05
   epsilon: 0.05
+  dataStruc:
+    positionGroups: []
+    areaL: 50
+    areaW: 50
+    station_num: 50
+    stationRadius: 5
+    populationSize: 50
+    maxIterations: 200
+    w: 0.4
+    c1: 2
+    c2: 2
+    obstacles: []
 --- !u!4 &83524794
 Transform:
   m_ObjectHideFlags: 0

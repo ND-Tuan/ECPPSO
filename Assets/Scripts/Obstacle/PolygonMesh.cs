@@ -7,6 +7,7 @@ public class PolygonMesh : MonoBehaviour
     [SerializeField] private MeshCollider meshCollider;
 
     public Vector2[] points;
+    public Vector2 Center;
 
     // private void Start()
     // {
@@ -36,6 +37,12 @@ public class PolygonMesh : MonoBehaviour
 
         GetComponent<MeshFilter>().mesh = mesh;
         meshCollider.sharedMesh = mesh;
+
+        // Tính tâm đa giác
+        Center = Vector2.zero;
+        for (int i = 0; i < points.Length; i++)
+            Center += points[i];
+        Center /= points.Length;
     }
 
     // Triangulation đơn giản (fan method – dùng cho đa giác lồi)

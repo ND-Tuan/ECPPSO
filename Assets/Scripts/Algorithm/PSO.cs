@@ -35,8 +35,8 @@ public class PSO : IOptimizer
         areaW           = Controller.Instance.areaW;
         radius          = Controller.Instance.stationRadius;
         w               = Controller.Instance.w;
-        c1              = Controller.Instance.c1;
-        c2              = Controller.Instance.c2;
+        c1              = Controller.Instance.c1*0.45f;
+        c2              = Controller.Instance.c2*0.45f;
         maxIterations   = Controller.Instance.maxIterations;
 
         r2 = radius * radius;
@@ -57,41 +57,29 @@ public class PSO : IOptimizer
 
             // Gán vị trí ban đầu
             if (Controller.Instance.testType == Controller.TestType.LoadInit)
+            {
                 p.pos = initialPositions[i];
+            }
             else
             {
-                for (int j = 0; j < stationNum; j++)
+                // Khởi tạo dựa trên initMode
+                switch (Controller.Instance.initMode)
                 {
-                    // random vị trí trong vùng
-                    Vector2 pos = new Vector2(Random.Range(-areaL / 2f, areaL / 2f), Random.Range(-areaW / 2f, areaW / 2f));
-
-                    if (Controller.Instance.Obstacles.Count == 0)
-                    {
-                        p.pos.Add(pos);
-                        continue;
-                    }
-
-                    bool insideObstacle;
-                    do
-                    {
-                        insideObstacle = false;
-                        pos = new Vector2(Random.Range(-areaL / 2f, areaL / 2f),
-                                        Random.Range(-areaW / 2f, areaW / 2f));
-
-                        foreach (var ob in Controller.Instance.Obstacles)
-                        {
-                            if (ob.Contains(pos))
-                            {
-                                insideObstacle = true;
-                                break;
-                            }
-                        }
-                    } while (insideObstacle);
-
-                    p.pos.Add(pos);
+                    case Controller.InitMode.Uniform:
+                        InitializationStrategy.InitializeUniform(p, stationNum, areaL, areaW);
+                        break;
+                    case Controller.InitMode.Clustered:
+                        InitializationStrategy.InitializeClustered(p, stationNum, areaL, areaW, radius);
+                        break;
+                    case Controller.InitMode.Gaussian:
+                        InitializationStrategy.InitializeGaussian(p, stationNum, areaL, areaW);
+                        break;
+                    case Controller.InitMode.Grid:
+                        InitializationStrategy.InitializeGrid(p, stationNum, areaL, areaW);
+                        break;
                 }
                 
-                initialPositions.Add(p.pos);
+                initialPositions.Add(new List<Vector2>(p.pos));
             }
 
             // Đánh giá fitness ban đầu
@@ -151,9 +139,44 @@ public class PSO : IOptimizer
                     newPos.y = Mathf.Clamp(newPos.y, -areaW / 2f, areaW / 2f);
                 }
 
+                if (Controller.Instance.useObstacles && Controller.Instance.Obstacles != null)
+                {
+                    foreach (var obs in Controller.Instance.Obstacles)
+                    {
+                        if (obs == null) continue;
+                       
+                        if (obs.Contains(newPos))
+                        {
+                            float dist;
+                            Vector2 normal = obs.GetClosestEdgeNormal(newPos, out dist);
+                            
+                            if (normal.sqrMagnitude < 1e-6f)
+                            {
+                                // Đẩy ra từ tâm vật cản
+                                normal = (newPos - obs.Center).normalized;
+                            }
+                            
+                            // Đẩy ra ngoài với khoảng cách nhỏ (chỉ đủ thoát khỏi vật cản)
+                            float penetrationDepth = Mathf.Abs(dist);
+                            float minClearance = 0.1f; // buffer nhỏ để không dính viền
+                            newPos = newPos + normal * (penetrationDepth + minClearance);
+                            
+                            // Trượt dọc theo viền: loại bỏ thành phần velocity vuông góc với viền
+                            float normalVel = Vector2.Dot(v, normal);
+                            if (normalVel < 0) // velocity đang hướng vào vật cản
+                            {
+                                // Chỉ giữ lại thành phần song song với viền (tangent)
+                                v = v - normalVel * normal;
+                                v *= 0.8f; // giảm tốc nhẹ khi va chạm
+                            }
+                        }
+                    }
+
+                }
 
                 p.vel[i] = v;
                 p.pos[i] = newPos;
+
             }
 
             Controller.Instance.Evaluate(p);
