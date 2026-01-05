@@ -35,8 +35,8 @@ public class PSO : IOptimizer
         areaW           = Controller.Instance.areaW;
         radius          = Controller.Instance.stationRadius;
         w               = Controller.Instance.w;
-        c1              = Controller.Instance.c1*0.45f;
-        c2              = Controller.Instance.c2*0.45f;
+        c1              = Controller.Instance.c1*0.5f;
+        c2              = Controller.Instance.c2*0.5f;
         maxIterations   = Controller.Instance.maxIterations;
 
         r2 = radius * radius;

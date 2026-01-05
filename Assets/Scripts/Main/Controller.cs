@@ -42,6 +42,9 @@ public class Controller : MonoBehaviour
     private List<Vector2> LineGraphPoints = new List<Vector2>();
     private List<List<Vector2>> SolutionsList = new List<List<Vector2>>();
     private IOptimizer optimizer;
+    
+    [Header("Visualization")]
+    public CoverageVisualizer coverageVisualizer;
 
     public float bounceOffset = 1.0f;
     private bool isOptimizing = false;
@@ -75,6 +78,7 @@ public class Controller : MonoBehaviour
     [Header("Obstacle")]
     public GameObject obstaclePolygonPrefab;
     public List<PolygonMesh> Obstacles = new List<PolygonMesh>();
+    public BitArray obstacleBlockedPoints; // Lưu trữ điểm nào nằm trong vật cản (public để CoverageVisualizer truy cập)
     
     public int obstacleCount = 8;   // số vật cản
     public Vector2 radiusRange = new Vector2(2f, 6f);  // phạm vi bán kính vật cản
@@ -192,6 +196,12 @@ public class Controller : MonoBehaviour
 
             UI.Instance.DrawPath(i, LineGraphPoints[i]);
             UI.Instance.UpdateInfoLine(i + 1, FitnessValuesList[i], LineGraphPoints[i]);
+            
+            // Cập nhật coverage visualization mỗi iteration
+            if (coverageVisualizer != null)
+            {
+                coverageVisualizer.UpdateCoverage(best);
+            }
 
             float iterElapsed = (Time.realtimeSinceStartup - iterStart)*1000;
 
@@ -252,6 +262,7 @@ public class Controller : MonoBehaviour
                 Obstacles.Add(polygonMesh);
             }
             Debug.Log($"✅ Đã load {Obstacles.Count} obstacles từ file");
+            PrecomputeObstaclePoints();
             return;
         }
 
@@ -270,12 +281,80 @@ public class Controller : MonoBehaviour
             // Store obstacle
             Obstacles.Add(polygonMesh);
         }
+        
+        // Tính trước các điểm nằm trong vật cản
+        PrecomputeObstaclePoints();
+    }
+    
+    // Tính trước các điểm grid nào nằm trong vật cản
+    private void PrecomputeObstaclePoints()
+    {
+        int total = areaL * areaW;
+        obstacleBlockedPoints = new BitArray(total);
+        
+        if (!useObstacles || Obstacles.Count == 0)
+            return;
+            
+        float offsetX = -areaL / 2f;
+        float offsetY = -areaW / 2f;
+        
+        for (int y = 0; y < areaW; y++)
+        {
+            for (int x = 0; x < areaL; x++)
+            {
+                int idx = y * areaL + x;
+                Vector2 point = new Vector2(offsetX + x + 0.5f, offsetY + y + 0.5f);
+                
+                // Kiểm tra xem điểm có nằm trong vật cản nào không
+                foreach (var obs in Obstacles)
+                {
+                    if (IsPointInsidePolygon(point, obs.points))
+                    {
+                        obstacleBlockedPoints[idx] = true;
+                        break;
+                    }
+                }
+            }
+        }
+        
+        int blockedCount = 0;
+        for (int i = 0; i < total; i++)
+        {
+            if (obstacleBlockedPoints[i]) blockedCount++;
+        }
+        
+        Debug.Log($"🔒 Đã tính trước {blockedCount}/{total} điểm nằm trong vật cản ({(blockedCount*100f/total):F2}%)");
+    }
+    
+    // Kiểm tra điểm có nằm trong polygon không (Ray casting algorithm)
+    private bool IsPointInsidePolygon(Vector2 point, Vector2[] polygon)
+    {
+        int n = polygon.Length;
+        bool inside = false;
+        
+        for (int i = 0, j = n - 1; i < n; j = i++)
+        {
+            if (((polygon[i].y > point.y) != (polygon[j].y > point.y)) &&
+                (point.x < (polygon[j].x - polygon[i].x) * (point.y - polygon[i].y) / 
+                (polygon[j].y - polygon[i].y) + polygon[i].x))
+            {
+                inside = !inside;
+            }
+        }
+        
+        return inside;
     }
 
     public void DisplayInfoGraph(float iter)
     {
         int i = (int)iter - 1;
 
+        
+        // Cập nhật coverage visualization
+        if (coverageVisualizer != null)
+        {
+            coverageVisualizer.UpdateCoverage(SolutionsList[i]);
+        }
         SetStationPositions(SolutionsList[i]);
 
         UI.Instance.UpdateInfoLine(i + 1, FitnessValuesList[i], LineGraphPoints[i]);
@@ -305,10 +384,23 @@ public class Controller : MonoBehaviour
                 {
                     int idx = y * areaL + x;
                     if (coveredBits[idx]) continue;
+                    
+                    // Bỏ qua điểm nằm trong vật cản (đã tính trước)
+                    if (useObstacles && obstacleBlockedPoints != null && obstacleBlockedPoints[idx])
+                        continue;
 
                     Vector2 sample = new Vector2(offsetX + x + 0.5f, offsetY + y + 0.5f);
-                    if ((s - sample).sqrMagnitude <= stationRadius * stationRadius)
+                    float sqrDist = (s - sample).sqrMagnitude;
+                    
+                    if (sqrDist <= stationRadius * stationRadius)
                     {
+                        // Kiểm tra raycast: có vật cản chắn giữa trạm và điểm sample không?
+                        if (useObstacles && IsBlockedByObstacle(s, sample))
+                        {
+                            // Bị chắn từ station hiện tại, bỏ qua
+                            continue; 
+                        }
+                        
                         coveredBits[idx] = true;
                         coveredCount++;
                     }
@@ -325,6 +417,21 @@ public class Controller : MonoBehaviour
             p.pBestFitness = p.fitness;
             p.pBest = new List<Vector2>(p.pos);
         }
+    }
+
+    // Kiểm tra xem có vật cản nào chắn giữa 2 điểm không
+    private bool IsBlockedByObstacle(Vector2 from, Vector2 to)
+    {
+        // Sử dụng Physics2D Raycast để detect collision với obstacles
+        Vector2 direction = to - from;
+        float distance = direction.magnitude;
+        
+        if (distance < 0.01f) return false;
+        
+        // Raycast từ station đến sample point
+        RaycastHit2D hit = Physics2D.Raycast(from, direction.normalized, distance, LayerMask.GetMask("Obstacle"));
+        
+        return hit.collider != null;
     }
 
     // =====================================================
