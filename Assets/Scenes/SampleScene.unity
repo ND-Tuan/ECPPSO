@@ -236,7 +236,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   useObstacles: 1
-  showCoverage: 1
   optimizerType: 1
   testType: 1
   initMode: 1
@@ -246,24 +245,29 @@ MonoBehaviour:
   useGA: 0
   useSE: 1
   useNEP: 1
-  AutoSaveInitial: 0
-  filePath: Assets/Data/S50/data1_S0.json
-  SaveResults: 1
-  fitnessFilePath: Assets/Data/s50/ResultData.csv
+  AutoSaveInitial: 1
+  filePath: Assets/Data/s200/data1_S200.json
+  SaveResults: 0
+  fitnessFilePath: Assets/Data/s200/ResultData.csv
   SaveRunTimes: 0
-  RunTimeFilePath: Assets/Data/s50/RunTime.csv
-  totalRunTimeFilePath: Assets/Data/s50/TotalRunTime.csv
+  RunTimeFilePath: Assets/Data/s200/RunTime.csv
+  totalRunTimeFilePath: Assets/Data/s200/TotalRunTime.csv
   stationPrefab: {fileID: 5092163109252927539, guid: 5ccd067dcbd1cd04ea2b72c3550a006c, type: 3}
+  coverageVisualizer: {fileID: 1615188558}
   bounceOffset: 1
-  areaL: 60
-  areaW: 60
-  station_num: 50
+  areaL: 100
+  areaW: 100
+  station_num: 200
+  useRandomRadius: 1
   stationRadius: 5
+  minRadius: 3
+  maxRadius: 7
+  stationRadii: []
   populationSize: 50
   maxIterations: 500
   w: 0.4
-  c1: 2
-  c2: 2
+  c1: 4
+  c2: 4
   G_percent: 15
   neighborCount: 3
   E_percent: 30
@@ -272,7 +276,7 @@ MonoBehaviour:
   obstaclePolygonPrefab: {fileID: 35357031730369191, guid: 83ec73b27aa329b4192e1bd6578337ad, type: 3}
   Obstacles: []
   obstacleCount: 6
-  radiusRange: {x: 8, y: 14}
+  radiusRange: {x: 14, y: 20}
   vertexCountRange: {x: 4, y: 8}
   avoidanceStrength: 0.4
   avoidanceRange: 2
@@ -284,6 +288,10 @@ MonoBehaviour:
     areaW: 50
     station_num: 50
     stationRadius: 5
+    useRandomRadius: 0
+    minRadius: 3
+    maxRadius: 7
+    stationRadii: []
     populationSize: 50
     maxIterations: 200
     w: 0.4
@@ -3594,6 +3602,60 @@ LineRenderer:
   m_UseWorldSpace: 0
   m_Loop: 0
   m_ApplyActiveColorSpace: 1
+--- !u!1 &1615188557
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1615188559}
+  - component: {fileID: 1615188558}
+  m_Layer: 0
+  m_Name: Visual
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1615188558
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1615188557}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 240eec43460166b4ea14a9cfdc2fe3d2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  showCoverage: 0
+  showObstacleBlocks: 0
+  coveredColor: {r: 0, g: 0.52419114, b: 1, a: 0.8}
+  uncoveredColor: {r: 1, g: 0, b: 0, a: 0.8}
+  obstacleBlockColor: {r: 0.3, g: 0.3, b: 0.3, a: 0.8}
+  cellSize: 1
+  showGrid: 1
+  gridColor: {r: 0.5, g: 0.5, b: 0.5, a: 0.2}
+  sortingLayerName: Default
+  sortingOrder: 21
+--- !u!4 &1615188559
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1615188557}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2.1668465, y: -4.1301064, z: 0.4283152}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &1878633494 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 451042809413078548, guid: 68edb663678bb1545be52050c4049e57, type: 3}
@@ -4498,5 +4560,6 @@ SceneRoots:
   - {fileID: 704923407}
   - {fileID: 1909231716}
   - {fileID: 83524794}
+  - {fileID: 1615188559}
   - {fileID: 836418054}
   - {fileID: 1475953832}

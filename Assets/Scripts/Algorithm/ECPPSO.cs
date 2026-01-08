@@ -36,7 +36,12 @@ public class ECPPSO : IOptimizer
         stationNum      = Controller.Instance.station_num;
         areaL           = Controller.Instance.areaL;
         areaW           = Controller.Instance.areaW;
-        radius          = Controller.Instance.stationRadius;
+        
+        // Nếu dùng bán kính ngẫu nhiên, dùng maxRadius cho vận tốc
+        radius          = Controller.Instance.useRandomRadius 
+            ? Controller.Instance.maxRadius 
+            : Controller.Instance.stationRadius;
+            
         w               = Controller.Instance.w;
         c1              = Controller.Instance.c1;
         c2              = Controller.Instance.c2;

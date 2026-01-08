@@ -10,6 +10,10 @@ public class DataStruc
     public int areaW = 50;
     public int station_num = 50;
     public float stationRadius = 5f;
+    public bool useRandomRadius = false;
+    public float minRadius = 3f;
+    public float maxRadius = 7f;
+    public List<float> stationRadii; // Danh sách bán kính cho mỗi station
 
     public int populationSize = 50;
     public int maxIterations = 200;

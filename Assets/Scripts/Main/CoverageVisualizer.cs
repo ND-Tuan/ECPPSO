@@ -134,12 +134,18 @@ public class CoverageVisualizer : MonoBehaviour
         // Đánh dấu các điểm được bao phủ bởi stations
         System.Collections.BitArray coveredBits = new System.Collections.BitArray(areaL * areaW);
         
-        foreach (var stationPos in particle.pos)
+        for (int sIdx = 0; sIdx < particle.pos.Count; sIdx++)
         {
-            int xMin = Mathf.Max(0, Mathf.FloorToInt(stationPos.x - stationRadius - offsetX));
-            int xMax = Mathf.Min(areaL - 1, Mathf.CeilToInt(stationPos.x + stationRadius - offsetX));
-            int yMin = Mathf.Max(0, Mathf.FloorToInt(stationPos.y - stationRadius - offsetY));
-            int yMax = Mathf.Min(areaW - 1, Mathf.CeilToInt(stationPos.y + stationRadius - offsetY));
+            Vector2 stationPos = particle.pos[sIdx];
+            // Lấy bán kính riêng của station này
+            float radius = controller.stationRadii != null && controller.stationRadii.Count > sIdx 
+                ? controller.stationRadii[sIdx] 
+                : controller.stationRadius;
+            
+            int xMin = Mathf.Max(0, Mathf.FloorToInt(stationPos.x - radius - offsetX));
+            int xMax = Mathf.Min(areaL - 1, Mathf.CeilToInt(stationPos.x + radius - offsetX));
+            int yMin = Mathf.Max(0, Mathf.FloorToInt(stationPos.y - radius - offsetY));
+            int yMax = Mathf.Min(areaW - 1, Mathf.CeilToInt(stationPos.y + radius - offsetY));
             
             for (int y = yMin; y <= yMax; y++)
             {
@@ -157,7 +163,7 @@ public class CoverageVisualizer : MonoBehaviour
                     Vector2 sample = new Vector2(offsetX + x + 0.5f, offsetY + y + 0.5f);
                     float sqrDist = (stationPos - sample).sqrMagnitude;
                     
-                    if (sqrDist <= stationRadius * stationRadius)
+                    if (sqrDist <= radius * radius)
                     {
                         // Kiểm tra raycast nếu cần
                         if (controller.useObstacles && IsBlockedByObstacle(stationPos, sample))

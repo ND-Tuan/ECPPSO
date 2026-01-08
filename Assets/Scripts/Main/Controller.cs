@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Unity.VisualScripting;
 using UnityEngine;
 
@@ -57,7 +58,11 @@ public class Controller : MonoBehaviour
 
     [Header("Base station & sampling")]
     public int station_num = 50; // number of stations to deploy (per solution)
+    public bool useRandomRadius = false;
     public float stationRadius = 5f;
+    public float minRadius = 3f;
+    public float maxRadius = 7f;
+    public List<float> stationRadii = new List<float>(); // Lưu bán kính của từng station (public để CoverageVisualizer truy cập)
 
     [Header("PSO params")]
     public int populationSize = 50;
@@ -79,6 +84,7 @@ public class Controller : MonoBehaviour
     public GameObject obstaclePolygonPrefab;
     public List<PolygonMesh> Obstacles = new List<PolygonMesh>();
     public BitArray obstacleBlockedPoints; // Lưu trữ điểm nào nằm trong vật cản (public để CoverageVisualizer truy cập)
+    private int cachedBlockedCount = 0; // Cache số điểm bị chặn bởi vật cản
     
     public int obstacleCount = 8;   // số vật cản
     public Vector2 radiusRange = new Vector2(2f, 6f);  // phạm vi bán kính vật cản
@@ -233,13 +239,40 @@ public class Controller : MonoBehaviour
         Stations_List.Clear();
 
 
+        // Khởi tạo bán kính cho từng station
+        // Chỉ tạo mới nếu không phải LoadInit hoặc chưa có dữ liệu bán kính
+        if (testType != TestType.LoadInit || stationRadii == null || stationRadii.Count != station_num)
+        {
+            stationRadii.Clear();
+            for (int i = 0; i < station_num; i++)
+            {
+                float radius = useRandomRadius ? UnityEngine.Random.Range(minRadius, maxRadius) : stationRadius;
+                stationRadii.Add(radius);
+            }
+        }
+
         for (int i = 0; i < station_num; i++)
         {
             Vector2 pos = Vector2.zero;
             GameObject stationObj = Instantiate(stationPrefab);
             Station station = stationObj.GetComponent<Station>();
-            station.Initialize(pos, stationRadius);
+            station.Initialize(pos, stationRadii[i]);
             Stations_List.Add(station);
+        }
+    }
+
+    // Cập nhật lại bán kính của các station objects (dùng sau khi load)
+    private void UpdateStationRadii()
+    {
+        if (stationRadii == null || stationRadii.Count == 0) return;
+        
+        for (int i = 0; i < Mathf.Min(Stations_List.Count, stationRadii.Count); i++)
+        {
+            if (Stations_List[i] != null)
+            {
+                Stations_List[i].radius = stationRadii[i];
+                Stations_List[i].rangeCircle.localScale = new Vector3(stationRadii[i] * 2, stationRadii[i] * 2, 1);
+            }
         }
     }
 
@@ -317,13 +350,13 @@ public class Controller : MonoBehaviour
             }
         }
         
-        int blockedCount = 0;
+        cachedBlockedCount = 0;
         for (int i = 0; i < total; i++)
         {
-            if (obstacleBlockedPoints[i]) blockedCount++;
+            if (obstacleBlockedPoints[i]) cachedBlockedCount++;
         }
         
-        Debug.Log($"🔒 Đã tính trước {blockedCount}/{total} điểm nằm trong vật cản ({(blockedCount*100f/total):F2}%)");
+        Debug.Log($"Đã tính trước {cachedBlockedCount}/{total} điểm nằm trong vật cản ({(cachedBlockedCount*100f/total):F2}%)");
     }
     
     // Kiểm tra điểm có nằm trong polygon không (Ray casting algorithm)
@@ -371,12 +404,15 @@ public class Controller : MonoBehaviour
         float offsetX = -areaL / 2f;
         float offsetY = -areaW / 2f;
 
-        foreach (var s in p.pos)
+        for (int sIdx = 0; sIdx < p.pos.Count; sIdx++)
         {
-            int xMin = Mathf.Max(0, Mathf.FloorToInt(s.x - stationRadius - offsetX));
-            int xMax = Mathf.Min(areaL - 1, Mathf.CeilToInt(s.x + stationRadius - offsetX));
-            int yMin = Mathf.Max(0, Mathf.FloorToInt(s.y - stationRadius - offsetY));
-            int yMax = Mathf.Min(areaW - 1, Mathf.CeilToInt(s.y + stationRadius - offsetY));
+            Vector2 s = p.pos[sIdx];
+            float radius = stationRadii.Count > sIdx ? stationRadii[sIdx] : stationRadius;
+            
+            int xMin = Mathf.Max(0, Mathf.FloorToInt(s.x - radius - offsetX));
+            int xMax = Mathf.Min(areaL - 1, Mathf.CeilToInt(s.x + radius - offsetX));
+            int yMin = Mathf.Max(0, Mathf.FloorToInt(s.y - radius - offsetY));
+            int yMax = Mathf.Min(areaW - 1, Mathf.CeilToInt(s.y + radius - offsetY));
 
             for (int y = yMin; y <= yMax; y++)
             {
@@ -392,7 +428,7 @@ public class Controller : MonoBehaviour
                     Vector2 sample = new Vector2(offsetX + x + 0.5f, offsetY + y + 0.5f);
                     float sqrDist = (s - sample).sqrMagnitude;
                     
-                    if (sqrDist <= stationRadius * stationRadius)
+                    if (sqrDist <= radius * radius)
                     {
                         // Kiểm tra raycast: có vật cản chắn giữa trạm và điểm sample không?
                         if (useObstacles && IsBlockedByObstacle(s, sample))
@@ -408,7 +444,10 @@ public class Controller : MonoBehaviour
             }
         }
 
-        float fitness = (float)coveredCount / total;
+        // Tính fitness dựa trên phần không có vật cản
+        // 100% = phủ hết phần trống (không tính vật cản)
+        int validArea = total - cachedBlockedCount;
+        float fitness = validArea > 0 ? (float)coveredCount / validArea : 0f;
 
        
         p.fitness = Mathf.Clamp01(fitness);
@@ -471,6 +510,13 @@ public class Controller : MonoBehaviour
         {
             Vector2 target = list[i];
             Stations_List[i].SetPosition(target);
+            
+            // Cập nhật bán kính nếu có dữ liệu
+            if (stationRadii != null && i < stationRadii.Count)
+            {
+                Stations_List[i].radius = stationRadii[i];
+                Stations_List[i].rangeCircle.localScale = new Vector3(stationRadii[i] * 2, stationRadii[i] * 2, 1);
+            }
         }
     }
 
@@ -496,6 +542,25 @@ public class Controller : MonoBehaviour
         data.areaW = areaW;
         data.station_num = station_num;
         data.stationRadius = stationRadius;
+        data.useRandomRadius = useRandomRadius;
+        data.minRadius = minRadius;
+        data.maxRadius = maxRadius;
+        
+        // Lưu danh sách bán kính - kiểm tra xem có dữ liệu không
+        if (stationRadii != null && stationRadii.Count > 0)
+        {
+            data.stationRadii = new List<float>(stationRadii);
+        }
+        else
+        {
+            Debug.LogWarning("⚠️ stationRadii trống! Tạo danh sách bán kính mặc định");
+            data.stationRadii = new List<float>();
+            for (int i = 0; i < station_num; i++)
+            {
+                data.stationRadii.Add(stationRadius);
+            }
+        }
+        
         data.populationSize = populationSize;
         data.maxIterations = maxIterations;
         data.w = w;
@@ -523,7 +588,7 @@ public class Controller : MonoBehaviour
 
         // Ghi ra file
         File.WriteAllText(filePath, json);
-        Debug.Log($"✅ Đã lưu vào: {filePath} ({data.positionGroups.Count} groups, {data.obstacles?.Count ?? 0} obstacles)");
+        Debug.Log($"✅ Đã lưu vào: {filePath} ({data.positionGroups.Count} groups, {data.obstacles?.Count ?? 0} obstacles, {data.stationRadii?.Count ?? 0} radii)");
     }
 
     public List<List<Vector2>> LoadInitial()
@@ -549,6 +614,21 @@ public class Controller : MonoBehaviour
         areaW = dataStruc.areaW;
         station_num = dataStruc.station_num;
         stationRadius = dataStruc.stationRadius;
+        useRandomRadius = dataStruc.useRandomRadius;
+        minRadius = dataStruc.minRadius;
+        maxRadius = dataStruc.maxRadius;
+        
+        // Khôi phục danh sách bán kính
+        if (dataStruc.stationRadii != null && dataStruc.stationRadii.Count > 0)
+        {
+            stationRadii = new List<float>(dataStruc.stationRadii);
+            Debug.Log($"✅ Đã load {stationRadii.Count} bán kính cảm biến (min: {stationRadii.Min():F2}, max: {stationRadii.Max():F2}, avg: {stationRadii.Average():F2})");
+        }
+        else
+        {
+            Debug.LogWarning("⚠️ Không có dữ liệu bán kính trong file, sẽ sử dụng bán kính mặc định");
+        }
+        
         populationSize = dataStruc.populationSize;
         maxIterations = dataStruc.maxIterations;
         w = dataStruc.w;
